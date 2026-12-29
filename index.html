@@ -573,10 +573,10 @@ function drawFlatAxes(face,alpha,fs,big,xt,yt,zt){ // one face: grid, numbers be
   for(const [a] of across.t) line(at(a,-1),at(a,1),grid);
   for(const [b] of up.t) line(at(-1,b),at(1,b),grid);
   ctx.save(); ctx.globalAlpha=alpha; ctx.shadowColor='#000'; ctx.shadowBlur=6; ctx.textBaseline='middle';
-  ctx.font=`500 ${fs}px ui-monospace,Menlo,Consolas,monospace`; ctx.fillStyle='#d6cbea';
+  ctx.font=`500 ${fs}px ui-monospace,Menlo,Consolas,monospace`; ctx.fillStyle=tickInk;
   ctx.textAlign='center'; for(const [a,s] of across.t){const p=at(a,-1); ctx.fillText(s,p.x,p.y+fs+4)}
   ctx.textAlign='right'; for(const [b,s] of up.t){const p=at(-1,b); ctx.fillText(s,p.x-8,p.y)}
-  ctx.font=`700 ${big}px ${getComputedStyle(document.body).fontFamily}`; ctx.fillStyle='#f5f5f7';
+  ctx.font=`700 ${big}px ${getComputedStyle(document.body).fontFamily}`; ctx.fillStyle=titleInk;
   const bot=at(0,-1);
   ctx.textAlign='center'; ctx.fillText(across.n,bot.x,bot.y+fs*2+18);
   // the vertical title runs along its axis, just outside the numbers
@@ -586,10 +586,27 @@ function drawFlatAxes(face,alpha,fs,big,xt,yt,zt){ // one face: grid, numbers be
   ctx.translate(Math.max(big,mid.x-8-wide-big),mid.y); ctx.rotate(-Math.PI/2); ctx.textAlign='center'; ctx.fillText(up.n,0,0);
   ctx.restore(); ctx.globalAlpha=1;
 }
+let tickInk='#d6cbea', titleInk='#f5f5f7';
+function hullOf(p){ // outline of the cube on screen
+  const s=[...p].sort((a,b)=>a.x-b.x||a.y-b.y), cross=(o,a,b)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x);
+  const half=list=>{const h=[]; for(const q of list){while(h.length>1&&cross(h[h.length-2],h[h.length-1],q)<=0) h.pop(); h.push(q)} h.pop(); return h};
+  return half(s).concat(half([...s].reverse()));
+}
+function clearOf(hull,x,y){ // 1 outside the outline, falling to 0 a few pixels inside it
+  let depth=Infinity;
+  for(let i=0;i<hull.length;i++){const a=hull[i], b=hull[(i+1)%hull.length], len=Math.hypot(b.x-a.x,b.y-a.y)||1;
+    depth=Math.min(depth,((b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x))/len)}
+  return Math.max(0,Math.min(1,1-(depth-1)/7));
+}
+function label(hull,text,x,y){
+  const w=ctx.measureText(text).width, al=ctx.textAlign, cx=al==='left'?x+w/2:al==='right'?x-w/2:x;
+  const k=clearOf(hull,cx,y); if(k<=0) return;
+  const was=ctx.globalAlpha; ctx.globalAlpha=was*k; ctx.fillText(text,x,y); ctx.globalAlpha=was;
+}
 const fades={};
 function crossfade(group,key){
   const now=performance.now(), s=fades[group]||(fades[group]={t:now,a:new Map([[key,1]])});
-  const step=Math.min(100,now-s.t)/2400; s.t=now;
+  const step=Math.min(100,now-s.t)/(ptrs.size?600:2400); s.t=now;
   if(!s.a.has(key)) s.a.set(key,0);
   for(const [k,v] of s.a){ const n=k===key?Math.min(1,v+step):Math.max(0,v-step); if(n>0||k===key) s.a.set(k,n); else s.a.delete(k); }
   return [...s.a].map(([k,v])=>{const x=k===key?Math.max(0,(v-.15)/.85):Math.max(0,(v-.25)/.75); return [k,x*x*x*(x*(x*6-15)+10)]});
@@ -606,7 +623,8 @@ function draw(){
   const layers=stepTween(), a3=layers.get(null)||0;
   if(flat){introStart=Math.min(introStart,performance.now()-20000); starsAt=Math.min(starsAt,introStart); if(!tween) links.length=0}
   ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H); drawNebula();
-  const fs=W<600?13:11.5, big=W<600?14:12.5;
+  const small=Math.min(W,H)<600, fs=small?9:11.5, big=small?10:12.5;
+  tickInk=small?'rgba(214,203,234,.55)':'#d6cbea'; titleInk=small?'rgba(245,245,247,.7)':'#f5f5f7';
   // cube edges & floor grid
   const c=[]; for(const x of[-1,1])for(const y of[-1,1])for(const z of[-1,1])c.push([x,y,z]);
   const cp=c.map(v=>P(...v));
@@ -660,20 +678,23 @@ function draw(){
   const zs = zOf([0,-1,1])>zOf([0,-1,-1])?1:-1;          // X axis edge
   const xs = zOf([1,-1,0])>zOf([-1,-1,0])?1:-1;          // Z axis edge
   let best=null; for(const [x,z] of [[-1,-1],[-1,1],[1,-1],[1,1]]){const q=P(x,0,z); if(!best||q.x<best.q.x) best={x,z,q}}
-  ctx.font=`500 ${fs}px ui-monospace,Menlo,Consolas,monospace`; ctx.fillStyle='#d6cbea'; ctx.shadowColor='#000'; ctx.shadowBlur=6; ctx.textBaseline='middle';
+  ctx.font=`500 ${fs}px ui-monospace,Menlo,Consolas,monospace`; ctx.fillStyle=tickInk; ctx.shadowColor='#000'; ctx.shadowBlur=6; ctx.textBaseline='middle';
   const sideZ = P(xs,-1,0).x>P(0,-1,0).x?1:-1;
   // when a scale moves to another edge, the old numbers dissolve while the new ones surface
   const titleFont=`700 ${big}px ${getComputedStyle(document.body).fontFamily}`, tickFont=ctx.font;
+  const hull=hullOf(cp);
   for(const [key,al] of crossfade('x',String(zs))){ const s=+key; ctx.globalAlpha=a3*al*intro(1500,800);
-    ctx.font=tickFont; ctx.fillStyle='#d6cbea'; ctx.textAlign='center'; for(const v of xt){const a=P(nx(v),-1,s); ctx.fillText(String(v),a.x,a.y+fs+4)}
-    ctx.font=titleFont; ctx.fillStyle='#f5f5f7'; const t=P(0,-1,s); ctx.fillText('Heart rate, bpm',t.x-fs*4,t.y+fs*3+16); }
+    ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='center'; for(const v of xt){const a=P(nx(v),-1,s); label(hull,String(v),a.x,a.y+fs+4)}
+    ctx.font=titleFont; ctx.fillStyle=titleInk; const t=P(0,-1,s); label(hull,'Heart rate, bpm',t.x-fs*4,t.y+fs*3+16); }
   for(const [key,al] of crossfade('z',xs+','+sideZ)){ const [s,side]=key.split(',').map(Number); ctx.globalAlpha=a3*al*intro(1800,800);
-    ctx.font=tickFont; ctx.fillStyle='#d6cbea'; ctx.textAlign=side>0?'left':'right'; for(const v of zt){const a=P(s,-1,nz(v)); ctx.fillText(zFmt(v),a.x+side*8,a.y+fs*.6)}
-    ctx.font=titleFont; ctx.fillStyle='#f5f5f7'; const t=P(s,-1,0); ctx.fillText(AXES[zKey].n,t.x+side*(fs*2.6+4),t.y+fs*2.3); }
+    ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign=side>0?'left':'right'; for(const v of zt){const a=P(s,-1,nz(v)); label(hull,zFmt(v),a.x+side*8,a.y+fs*.6)}
+    ctx.font=titleFont; ctx.fillStyle=titleInk; const t=P(s,-1,0); label(hull,AXES[zKey].n,t.x+side*(fs*2.6+4),t.y+fs*2.3); }
   for(const [key,al] of crossfade('y',best.x+','+best.z)){ const [x,z]=key.split(',').map(Number); ctx.globalAlpha=a3*al*intro(2100,800);
-    ctx.font=tickFont; ctx.fillStyle='#d6cbea'; ctx.textAlign='right'; for(const v of yt){const a=P(x,ny(v),z); ctx.fillText(fmtPace(v),a.x-8,a.y)}
-    ctx.font=titleFont; ctx.fillStyle='#f5f5f7'; const t=P(x,0,z); // title runs along the axis, outside the numbers
-    ctx.textAlign='right'; ctx.fillText('Pace, min/km',Math.max(ctx.measureText('Pace, min/km').width+8,t.x-fs*4.6),t.y); }
+    ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='right'; for(const v of yt){const a=P(x,ny(v),z); label(hull,fmtPace(v),a.x-8,a.y)}
+    ctx.font=titleFont; ctx.fillStyle=titleInk; const t=P(x,0,z); // title runs along the axis, outside the numbers
+    if(small){ // on a phone there is no room beside the numbers: the title turns and runs along the axis
+      const nw=Math.max(0,...yt.map(v=>ctx.measureText(fmtPace(v)).width)); ctx.save(); ctx.translate(Math.max(big,t.x-8-nw-big),t.y); ctx.rotate(-Math.PI/2); ctx.textAlign='center'; ctx.fillText('Pace, min/km',0,0); ctx.restore(); }
+    else { ctx.textAlign='right'; label(hull,'Pace, min/km',Math.max(ctx.measureText('Pace, min/km').width+8,t.x-fs*4.6),t.y); } }
   ctx.globalAlpha=1; ctx.shadowBlur=0;
 }
 const lighten=(h,a)=>mix(h,[255,255,255],a), darken=(h,a)=>mix(h,[0,0,0],a);
