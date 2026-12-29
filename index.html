@@ -364,7 +364,7 @@ const zFmt=v=>{
   if(zKey!=='date') return String(Math.round(v));
   const n=years.length, i=Math.min(n-1,Math.floor(v*n)), y=years[i];
   if(n>1) return String(y);
-  return new Date(new Date(y,0,1).getTime()+v*(new Date(y+1,0,1)-new Date(y,0,1))+864e5).toLocaleDateString('en-GB',{month:'short'}).replace('.','');
+  return new Date(new Date(y,0,1).getTime()+v*(new Date(y+1,0,1)-new Date(y,0,1))+864e5).toLocaleDateString('en-GB',{month:Math.min(W,H)<600?'narrow':'short'}).replace('.',''); // phones: one letter
 };
 
 /* ---------- 3D ---------- */
@@ -632,7 +632,7 @@ function draw(){
   const edges=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
   const gridCol='rgba(210,220,255,.055)', edgeCol='rgba(210,220,255,.13)';
   const xt=niceTicks(...rg.hr,5);
-  let zt; if(zKey==='date') zt=years.length>1?years.map((y,i)=>(i+.5)/years.length):[0,2,4,6,8,10].map(m=>datePos(new Date(years[0],m,1).getTime())); else zt=niceTicks(...rg.z,5);
+  let zt; if(zKey==='date') zt=years.length>1?years.map((y,i)=>(i+.5)/years.length):(small?[0,1,2,3,4,5,6,7,8,9,10,11]:[0,2,4,6,8,10]).map(m=>datePos(new Date(years[0],m,1).getTime())); else zt=niceTicks(...rg.z,5);
   const yt=niceTicks(...rg.pace,5).filter(v=>v>=rg.pace[0]&&v<=rg.pace[1]);
   const gp=intro(1300,1100);
   ctx.globalAlpha=a3;
