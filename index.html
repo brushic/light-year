@@ -378,7 +378,7 @@ function fit(){
     const top=Math.max(q('.tl').bottom,q('.tr').bottom)+8, bot=q('.bl').top-8;
     box.x=W/2; box.y=H/2; // dead centre; the size is what fits symmetrically between heading and legend
     box.k=Math.max(50,Math.min((W-140)/2.83,2*Math.min(H/2-top,bot-H/2)/3.5));
-    box.f=Math.max(box.k*1.3,Math.min((W-104)/2,Math.min(H/2-top,bot-H/2)-30))/1.3; // face-on views are shown at zoom 1.3
+    box.f=Math.max(box.k*1.3,Math.min((W-144)/2,Math.min(H/2-top,bot-H/2)-30))/1.3; // face-on views are shown at zoom 1.3
   } else {             // wide: text lives in the corners, the chart takes the full height
     box.x=W/2; box.y=H/2; box.k=Math.max(50,Math.min((H-60)/3.6,(W-420)/2.9));
     box.f=Math.max(box.k*1.3,Math.min((H-96)/2,(W-540)/2))/1.3; // face-on views are shown at zoom 1.3
@@ -607,27 +607,29 @@ function label(hull,text,x,y){
   const k=clearOf(hull,cx,y); if(k<=0) return;
   const was=ctx.globalAlpha; ctx.globalAlpha=was*k; ctx.fillText(text,x,y); ctx.globalAlpha=was;
 }
-const fades={}, turns={};
-// an axis title: centred on the middle of its edge, running along it, just outside the numbers.
+const fades={};
+// an axis title: level like the numbers, centred against the middle of its edge, just outside them.
 // It is never pushed back into the window: zoomed in, it leaves the screen with its axis.
-function axisTitle(hull,id,text,a,b,nums){ // nums: boxes of the tick labels, as offsets from their point on the edge
+function axisTitle(hull,text,a,b,nums){ // nums: boxes of the tick labels, as offsets from their point on the edge
   const dx=b.x-a.x, dy=b.y-a.y, len=Math.hypot(dx,dy)||1, mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
   let nx=-dy/len, ny=dx/len; if(nx*(mx-box.x)+ny*(my-box.y)<0){nx=-nx; ny=-ny}
-  let ang=Math.atan2(dy,dx); if(ang>=Math.PI/2) ang-=Math.PI; if(ang<-Math.PI/2) ang+=Math.PI;
-  const last=turns[id]; if(last!==undefined){const alt=ang>0?ang-Math.PI:ang+Math.PI; if(Math.abs(alt-last)<Math.abs(ang-last)&&Math.abs(alt)<1.75) ang=alt}
-  turns[id]=ang;
   let out=0; for(const [x0,x1,y0,y1] of nums) for(const x of[x0,x1]) for(const y of[y0,y1]) out=Math.max(out,x*nx+y*ny);
-  const h=parseFloat(ctx.font.match(/([\d.]+)px/)[1]), d=out+h, x=mx+nx*d, y=my+ny*d, w=ctx.measureText(text).width;
-  const k=clearOf(hull,x,y)*soft((len-w)/(w*2+1)); if(k<=0) return; // an axis seen end-on keeps no title
-  ctx.save(); ctx.globalAlpha*=k; ctx.translate(x,y); ctx.rotate(ang); ctx.textAlign='center'; ctx.fillText(text,0,0); ctx.restore();
+  const h=parseFloat(ctx.font.match(/([\d.]+)px/)[1]), w=ctx.measureText(text).width;
+  const d=out+Math.abs(nx)*w/2+Math.abs(ny)*h/2+h*.45, x=mx+nx*d, y=my+ny*d;
+  const k=clearOf(hull,x,y); if(k<=0) return;
+  ctx.save(); ctx.globalAlpha*=k; ctx.textAlign='center'; ctx.fillText(text,x,y); ctx.restore();
 }
-function crossfade(group,key){
+// 2. a scale fades with the turn itself: it is gone by the angle where it jumps to another edge,
+// so the old numbers never slide into the cube and nothing appears all at once.
+// At rest (auto-rotate off) it comes back even if the cube stopped right at that angle.
+function edgeFade(group,key,dist){ // dist: 0 at the switching angle, 1 and more = fully shown
   const now=performance.now(); let s=fades[group];
-  if(!s||now-s.t>500) s=fades[group]={t:now,key,v:1}; // not drawn for a while: nothing to dissolve
-  const dt=Math.min(50,now-s.t); s.t=now;
-  if(s.key!==key){ s.v-=dt/1100; if(s.v<=0){s.v=0; s.key=key} }
-  else s.v=Math.min(1,s.v+dt/2000);
-  return [[s.key,(1-Math.cos(Math.PI*s.v))/2]]; // sine: no steep middle
+  if(!s) s=fades[group]={t:now,key,rest:0,yaw:view.yaw,pitch:view.pitch};
+  const dt=Math.min(50,now-s.t), still=Math.abs(view.yaw-s.yaw)<1e-4&&Math.abs(view.pitch-s.pitch)<1e-4;
+  s.rest=s.key!==key?0:still?Math.min(1,s.rest+dt/1800):Math.max(0,s.rest-dt/900);
+  s.t=now; s.key=key; s.yaw=view.yaw; s.pitch=view.pitch;
+  const ease=x=>(1-Math.cos(Math.PI*Math.min(1,Math.max(0,x))))/2;
+  return [[key,Math.max(ease(dist),ease(s.rest))]];
 }
 // on load the sky fills in date order; constellations start once every star is lit
 const INTRO=3500, APPEAR=350, STARS_AT=2200; let introStart=0;
@@ -641,7 +643,7 @@ function draw(){
   const layers=stepTween(), a3=layers.get(null)||0;
   if(flat){introStart=Math.min(introStart,performance.now()-20000); starsAt=Math.min(starsAt,introStart); if(!tween) links.length=0}
   ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H); drawNebula();
-  const small=Math.min(W,H)<600, fs=small?9:11.5, big=fs;
+  const small=Math.min(W,H)<600, fs=small?8:10.5, big=fs;
   tickInk=small?'rgba(214,203,234,.55)':'#d6cbea'; titleInk=tickInk;
   // cube edges & floor grid
   const c=[]; for(const x of[-1,1])for(const y of[-1,1])for(const z of[-1,1])c.push([x,y,z]);
@@ -703,18 +705,26 @@ function draw(){
   const hull=hullOf(cp);
   const wid=t=>{const was=ctx.font; ctx.font=tickFont; const w=ctx.measureText(t).width; ctx.font=was; return w};
   const vy=view.pitch<0?1:-1; // seen from below, the horizontal scales move to the top edges
-  for(const [key,al] of crossfade('x',zs+','+vy)){ const [s,vy]=key.split(',').map(Number), dir=-vy; ctx.globalAlpha=a3*al*intro(1500,800);
-    ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='center'; for(const v of xt){const a=P(nx(v),vy,s); label(hull,String(v),a.x,a.y+dir*(fs+4))}
+  const turn=Math.asin, W0=.36; // about 20 degrees, two seconds of auto-rotation on each side
+  const toX=turn(Math.abs(Math.cos(view.yaw)))/W0, toQ=Math.min(toX,turn(Math.abs(Math.sin(view.yaw)))/W0), toP=Math.abs(view.pitch)/.13;
+  // returns the number's centre as an offset from its tick: outward along the grid line (b -> a)
+  const place=(a,b,text,dir)=>{let ux=a.x-b.x, uy=a.y-b.y+dir*.07*unit(); const l=Math.hypot(ux,uy)||1; ux/=l; uy/=l;
+    const w=wid(text), d=Math.abs(ux)*w/2+Math.abs(uy)*fs/2+7; return [ux*d,uy*d,w]};
+  const boxOf=([x,y,w])=>[x-w/2,x+w/2,y-fs/2,y+fs/2];
+  for(const [key,al] of edgeFade('x',zs+','+vy,Math.min(toX,toP))){ const [s,vy]=key.split(',').map(Number), dir=-vy; ctx.globalAlpha=a3*al*intro(1500,800);
+    ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='center'; const nums=[];
+    for(const v of xt){const a=P(nx(v),vy,s), o=place(a,P(nx(v),vy,0),String(v),dir); nums.push(boxOf(o)); label(hull,String(v),a.x+o[0],a.y+o[1])}
     ctx.font=titleFont; ctx.fillStyle=titleInk;
-    axisTitle(hull,'x'+key,'HR',P(-1,vy,s),P(1,vy,s),xt.map(v=>{const w=wid(String(v))/2; return [-w,w,dir*(fs/2+4),dir*(fs*1.5+4)]})); }
-  for(const [key,al] of crossfade('z',xs+','+sideZ+','+vy)){ const [s,side,vy]=key.split(',').map(Number), dir=-vy; ctx.globalAlpha=a3*al*intro(1800,800);
-    ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign=side>0?'left':'right'; for(const v of zt){const a=P(s,vy,nz(v)); label(hull,zFmt(v),a.x+side*8,a.y+dir*fs*.6)}
+    axisTitle(hull,'HR',P(-1,vy,s),P(1,vy,s),nums); }
+  for(const [key,al] of edgeFade('z',xs+','+sideZ+','+vy,Math.min(toQ,toP))){ const [s,side,vy]=key.split(',').map(Number), dir=-vy; ctx.globalAlpha=a3*al*intro(1800,800);
+    ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='center'; const nums=[];
+    for(const v of zt){const a=P(s,vy,nz(v)), o=place(a,P(0,vy,nz(v)),zFmt(v),dir); nums.push(boxOf(o)); label(hull,zFmt(v),a.x+o[0],a.y+o[1])}
     ctx.font=titleFont; ctx.fillStyle=titleInk;
-    axisTitle(hull,'z'+key,AXES[zKey].n,P(s,vy,-1),P(s,vy,1),zt.map(v=>{const w=wid(zFmt(v)); return [side*8,side*(8+w),dir*fs*.1,dir*fs*1.1]})); }
-  for(const [key,al] of crossfade('y',best.x+','+best.z)){ const [x,z]=key.split(',').map(Number); ctx.globalAlpha=a3*al*intro(2100,800);
+    axisTitle(hull,AXES[zKey].n,P(s,vy,-1),P(s,vy,1),nums); }
+  for(const [key,al] of edgeFade('y',best.x+','+best.z,toQ)){ const [x,z]=key.split(',').map(Number); ctx.globalAlpha=a3*al*intro(2100,800);
     ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='right'; for(const v of yt){const a=P(x,ny(v),z); label(hull,fmtPace(v),a.x-8,a.y+(ny(v)>.9?fs*soft(-view.pitch/.2):0))}
     ctx.font=titleFont; ctx.fillStyle=titleInk;
-    axisTitle(hull,'y'+key,'Pace',P(x,-1,z),P(x,1,z),yt.map(v=>[-8-wid(fmtPace(v)),-8,-fs/2,fs/2])); }
+    axisTitle(hull,'Pace',P(x,-1,z),P(x,1,z),yt.map(v=>[-8-wid(fmtPace(v)),-8,-fs/2,fs/2])); }
   ctx.globalAlpha=1; ctx.shadowBlur=0;
 }
 const lighten=(h,a)=>mix(h,[255,255,255],a), darken=(h,a)=>mix(h,[0,0,0],a);
