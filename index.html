@@ -140,6 +140,7 @@
     .bl{max-width:max(250px,30vw)} .hud .lg{font-size:12px; margin-right:8px; padding:2px}
   }
   @media (max-width:720px), (max-height:560px) and (pointer:coarse){ .hud #full{display:none} }
+  @media (max-width:370px){ .hud #views .btn{padding:5px 7px} } /* room for the larger heading */
 </style>
 </head>
 <body>
@@ -147,7 +148,7 @@
   <canvas id="cv" tabindex="0" role="img" aria-label="3D chart of workouts: heart rate, pace and a selectable third axis; colour shows the sport"></canvas>
 
   <header class="hud tl">
-    <h1>Light Year<br>in Sport</h1>
+    <h1>Light Year<br>in Sport<i id="base" style="display:inline-block;width:0;height:0"></i></h1>
     <p class="sub"></p>
   </header>
 
@@ -372,7 +373,16 @@ const cv=document.getElementById('cv'), ctx=cv.getContext('2d'), stage=document.
 let W=0,H=0,dpr=1, proj=[];
 // where the cube goes and how big it is: fills whatever the window leaves free
 const box={x:0,y:0,k:100};
+// phones: the heading grows until the baseline of its second line meets the bottom of Auto-rotate
+function fitTitle(){
+  const h=document.querySelector('.tl h1'); h.style.fontSize=h.style.whiteSpace='';
+  if(!matchMedia('(max-width:720px), (max-height:560px) and (pointer:coarse)').matches) return;
+  const top=h.getBoundingClientRect().top, base=document.getElementById('base').getBoundingClientRect().bottom-top;
+  const want=document.getElementById('spin').getBoundingClientRect().bottom-top;
+  if(want>base){h.style.fontSize=parseFloat(getComputedStyle(h).fontSize)*want/base+'px'; h.style.whiteSpace='nowrap'}
+}
 function fit(){
+  fitTitle();
   const q=s=>stage.querySelector(s).getBoundingClientRect();
   if(W<720||W/H<1.1){ // narrow or upright: the chart sits between the heading and the legend
     const top=Math.max(q('.tl').bottom,q('.tr').bottom)+8, bot=q('.bl').top-8;
