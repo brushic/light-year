@@ -466,7 +466,7 @@ const stars=[];
 function drawNebula(){
   renderNeb();
   ctx.fillStyle='#05050a'; ctx.fillRect(0,0,W,H);
-  const n=intro(0,2200), k=1.12-.12*n; // the cloud surfaces out of black and settles into place
+  const n=intro(0,2000), k=1.12-.12*n; // the cloud surfaces out of black and settles into place
   if(gl){ctx.globalAlpha=n; ctx.drawImage(neb,(W-W*k)/2,(H-H*k)/2,W*k,H*k); ctx.globalAlpha=1}
   for(const s of stars){const q=P(s.x,s.y,s.z); ctx.globalAlpha=s.a*intro(300,1500); ctx.fillStyle=s.c; ctx.beginPath(); ctx.arc(q.x,q.y,s.s,0,6.2832); ctx.fill()}
   ctx.globalAlpha=1;
@@ -602,10 +602,24 @@ function clearOf(hull,x,y){ // 1 outside the outline, falling to 0 a few pixels 
     depth=Math.min(depth,((b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x))/len)}
   return soft(1-(depth+6)/30); // wide ramp, so labels never pop
 }
-function label(hull,text,x,y){
+const ink=new Map(); let tag='', frameNo=0, inkAt=0;
+function note(id,text,x,y,alpha){
+  let l=ink.get(tag+id); if(!l) ink.set(tag+id,l={a:0});
+  Object.assign(l,{text,x,y,to:alpha,seen:frameNo,font:ctx.font,fill:ctx.fillStyle,align:ctx.textAlign});
+}
+function label(hull,text,x,y,id){
   const w=ctx.measureText(text).width, al=ctx.textAlign, cx=al==='left'?x+w/2:al==='right'?x-w/2:x;
-  const k=clearOf(hull,cx,y); if(k<=0) return;
-  const was=ctx.globalAlpha; ctx.globalAlpha=was*k; ctx.fillText(text,x,y); ctx.globalAlpha=was;
+  note(id,text,x,y,ctx.globalAlpha*clearOf(hull,cx,y));
+}
+function paintLabels(){ // about 0.6 s to leave, 1.1 s to arrive
+  const now=performance.now(), dt=Math.min(80,now-inkAt); inkAt=now;
+  for(const [id,l] of ink){
+    const to=l.seen===frameNo?l.to:0;
+    l.a+=Math.max(-dt/600,Math.min(dt/1100,to-l.a));
+    if(l.a<=.002){l.a=Math.max(0,l.a); if(l.seen!==frameNo) ink.delete(id); continue}
+    ctx.globalAlpha=l.a; ctx.font=l.font; ctx.fillStyle=l.fill; ctx.textAlign=l.align; ctx.fillText(l.text,l.x,l.y);
+  }
+  ctx.globalAlpha=1;
 }
 const fades={};
 // an axis title: level like the numbers, centred against the middle of its edge, just outside them.
@@ -616,8 +630,7 @@ function axisTitle(hull,text,a,b,nums){ // nums: boxes of the tick labels, as of
   let out=0; for(const [x0,x1,y0,y1] of nums) for(const x of[x0,x1]) for(const y of[y0,y1]) out=Math.max(out,x*nx+y*ny);
   const h=parseFloat(ctx.font.match(/([\d.]+)px/)[1]), w=ctx.measureText(text).width;
   const d=out+Math.abs(nx)*w/2+Math.abs(ny)*h/2+h*.45, x=mx+nx*d, y=my+ny*d;
-  const k=clearOf(hull,x,y); if(k<=0) return;
-  ctx.save(); ctx.globalAlpha*=k; ctx.textAlign='center'; ctx.fillText(text,x,y); ctx.restore();
+  const was=ctx.textAlign; ctx.textAlign='center'; note('T',text,x,y,ctx.globalAlpha*clearOf(hull,x,y)); ctx.textAlign=was;
 }
 // 2. a scale fades with the turn itself: it is gone by the angle where it jumps to another edge,
 // so the old numbers never slide into the cube and nothing appears all at once.
@@ -632,7 +645,7 @@ function edgeFade(group,key,dist){ // dist: 0 at the switching angle, 1 and more
   return [[key,Math.max(ease(dist),ease(s.rest))]];
 }
 // on load the sky fills in date order; constellations start once every star is lit
-const INTRO=3500, APPEAR=350, STARS_AT=2200; let introStart=0;
+const INTRO=3500, APPEAR=350, STARS_AT=3500; let introStart=0;
 function intro(from,dur){ // eased 0..1 progress of one step of the opening
   const x=introStart?Math.min(1,Math.max(0,(performance.now()-introStart-from)/dur)):0; return x*x*(3-2*x);
 }
@@ -653,13 +666,13 @@ function draw(){
   const xt=niceTicks(...rg.hr,5);
   let zt; if(zKey==='date') zt=years.length>1?years.map((y,i)=>(i+.5)/years.length):(small?[0,1,2,3,4,5,6,7,8,9,10,11]:[0,2,4,6,8,10]).map(m=>datePos(new Date(years[0],m,1).getTime())); else zt=niceTicks(...rg.z,5);
   const yt=niceTicks(...rg.pace,5).filter(v=>v>=rg.pace[0]&&v<=rg.pace[1]);
-  const gp=intro(1300,1100);
+  const gp=intro(2000,1000);
   ctx.globalAlpha=a3;
   for(const v of xt){const X=nx(v);grow2(P(X,-1,-1),P(X,-1,1),gp,gridCol)}
   for(const v of zt){const Z=nz(v);grow2(P(-1,-1,Z),P(1,-1,Z),gp,gridCol)}
   for(const v of yt){const Y=ny(v);grow2(P(-1,Y,-1),P(1,Y,-1),gp,gridCol);grow2(P(-1,Y,-1),P(-1,Y,1),gp,gridCol)}
   ctx.globalAlpha=1;
-  for(const [a,b] of edges){const lvl=c[a][1]!==c[b][1]?1:c[a][1]<0?0:2; grow2(cp[a],cp[b],intro(600+lvl*450,800),edgeCol)}
+  for(const [a,b] of edges){const lvl=c[a][1]!==c[b][1]?1:c[a][1]<0?0:2; grow2(cp[a],cp[b],intro(1600+lvl*300,800),edgeCol)}
 
   // bubbles
   proj=[];
@@ -692,7 +705,7 @@ function draw(){
   if(sel){const o=proj.find(o=>o.p===sel); if(o){ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(o.x,o.y,o.r*.153+4,0,6.2832);ctx.stroke()}}
 
   for(const [face,al] of layers) if(face&&al>0) drawFlatAxes(face,al,fs,big,xt,yt,zt);
-  if(a3<=0) return;
+  if(a3<=0){ink.clear(); return}
   // tick labels on the edges nearest the camera
   const zOf=v=>P(...v).z;
   const zs = zOf([0,-1,1])>zOf([0,-1,-1])?1:-1;          // X axis edge
@@ -704,6 +717,7 @@ function draw(){
   const titleFont=`500 ${big}px ${getComputedStyle(document.body).fontFamily}`, tickFont=ctx.font;
   const hull=hullOf(cp);
   const wid=t=>{const was=ctx.font; ctx.font=tickFont; const w=ctx.measureText(t).width; ctx.font=was; return w};
+  frameNo++;
   const vy=view.pitch<0?1:-1; // seen from below, the horizontal scales move to the top edges
   const turn=Math.asin, W0=.36; // about 20 degrees, two seconds of auto-rotation on each side
   const toX=turn(Math.abs(Math.cos(view.yaw)))/W0, toQ=Math.min(toX,turn(Math.abs(Math.sin(view.yaw)))/W0), toP=Math.abs(view.pitch)/.13;
@@ -711,21 +725,21 @@ function draw(){
   const place=(a,b,text,dir)=>{let ux=a.x-b.x, uy=a.y-b.y+dir*.07*unit(); const l=Math.hypot(ux,uy)||1; ux/=l; uy/=l;
     const w=wid(text), d=Math.abs(ux)*w/2+Math.abs(uy)*fs/2+7; return [ux*d,uy*d,w]};
   const boxOf=([x,y,w])=>[x-w/2,x+w/2,y-fs/2,y+fs/2];
-  for(const [key,al] of edgeFade('x',zs+','+vy,Math.min(toX,toP))){ const [s,vy]=key.split(',').map(Number), dir=-vy; ctx.globalAlpha=a3*al*intro(1500,800);
+  for(const [key,al] of edgeFade('x',zs+','+vy,Math.min(toX,toP))){ const [s,vy]=key.split(',').map(Number), dir=-vy; tag='x'+key+'|'; ctx.globalAlpha=a3*al*intro(2700,600);
     ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='center'; const nums=[];
-    for(const v of xt){const a=P(nx(v),vy,s), o=place(a,P(nx(v),vy,0),String(v),dir); nums.push(boxOf(o)); label(hull,String(v),a.x+o[0],a.y+o[1])}
+    for(const v of xt){const a=P(nx(v),vy,s), o=place(a,P(nx(v),vy,0),String(v),dir); nums.push(boxOf(o)); label(hull,String(v),a.x+o[0],a.y+o[1],v)}
     ctx.font=titleFont; ctx.fillStyle=titleInk;
     axisTitle(hull,'HR',P(-1,vy,s),P(1,vy,s),nums); }
-  for(const [key,al] of edgeFade('z',xs+','+sideZ+','+vy,Math.min(toQ,toP))){ const [s,side,vy]=key.split(',').map(Number), dir=-vy; ctx.globalAlpha=a3*al*intro(1800,800);
+  for(const [key,al] of edgeFade('z',xs+','+sideZ+','+vy,Math.min(toQ,toP))){ const [s,side,vy]=key.split(',').map(Number), dir=-vy; tag='z'+key+zKey+'|'; ctx.globalAlpha=a3*al*intro(2800,600);
     ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='center'; const nums=[];
-    for(const v of zt){const a=P(s,vy,nz(v)), o=place(a,P(0,vy,nz(v)),zFmt(v),dir); nums.push(boxOf(o)); label(hull,zFmt(v),a.x+o[0],a.y+o[1])}
+    for(const v of zt){const a=P(s,vy,nz(v)), o=place(a,P(0,vy,nz(v)),zFmt(v),dir); nums.push(boxOf(o)); label(hull,zFmt(v),a.x+o[0],a.y+o[1],zKey+v)}
     ctx.font=titleFont; ctx.fillStyle=titleInk;
     axisTitle(hull,AXES[zKey].n,P(s,vy,-1),P(s,vy,1),nums); }
-  for(const [key,al] of edgeFade('y',best.x+','+best.z,toQ)){ const [x,z]=key.split(',').map(Number); ctx.globalAlpha=a3*al*intro(2100,800);
-    ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='right'; for(const v of yt){const a=P(x,ny(v),z); label(hull,fmtPace(v),a.x-8,a.y+(ny(v)>.9?fs*soft(-view.pitch/.2):0))}
+  for(const [key,al] of edgeFade('y',best.x+','+best.z,toQ)){ const [x,z]=key.split(',').map(Number); tag='y'+key+'|'; ctx.globalAlpha=a3*al*intro(2900,600);
+    ctx.font=tickFont; ctx.fillStyle=tickInk; ctx.textAlign='right'; for(const v of yt){const a=P(x,ny(v),z); label(hull,fmtPace(v),a.x-8,a.y+(ny(v)>.9?fs*soft(-view.pitch/.2):0),v)}
     ctx.font=titleFont; ctx.fillStyle=titleInk;
     axisTitle(hull,'Pace',P(x,-1,z),P(x,1,z),yt.map(v=>[-8-wid(fmtPace(v)),-8,-fs/2,fs/2])); }
-  ctx.globalAlpha=1; ctx.shadowBlur=0;
+  paintLabels(); ctx.shadowBlur=0;
 }
 const lighten=(h,a)=>mix(h,[255,255,255],a), darken=(h,a)=>mix(h,[0,0,0],a);
 function mix(h,t,a){const n=parseInt(h.slice(1),16),c=[n>>16,(n>>8)&255,n&255];return `rgb(${c.map((v,i)=>Math.round(v+(t[i]-v)*a)).join(',')})`}
