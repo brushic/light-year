@@ -622,13 +622,13 @@ function label(hull,text,x,y,id){
   const w=ctx.measureText(text).width, al=ctx.textAlign, cx=al==='left'?x+w/2:al==='right'?x-w/2:x;
   note(id,text,x,y,ctx.globalAlpha*clearOf(hull,cx,y));
 }
-function paintLabels(){ // about 1.4 s to leave, 2.2 s to arrive, eased at both ends
+function paintLabels(){ // about 2.2 s to leave, 2.8 s to arrive
   const now=performance.now(), dt=Math.min(80,now-inkAt); inkAt=now;
   for(const [id,l] of ink){
     const to=l.seen===frameNo?l.to:0;
-    l.a+=Math.max(-dt/1400,Math.min(dt/2200,to-l.a));
+    l.a+=Math.max(-dt/2200,Math.min(dt/2800,to-l.a));
     if(l.a<=.002){l.a=Math.max(0,l.a); if(l.seen!==frameNo) ink.delete(id); continue}
-    ctx.globalAlpha=l.a*l.a*(3-2*l.a); ctx.font=l.font; ctx.fillStyle=l.fill; ctx.textAlign=l.align; ctx.fillText(l.text,l.x,l.y);
+    const e=l.a*l.a*(3-2*l.a); ctx.globalAlpha=e*e; ctx.font=l.font; // squared: even to the eye on black ctx.fillStyle=l.fill; ctx.textAlign=l.align; ctx.fillText(l.text,l.x,l.y);
   }
   ctx.globalAlpha=1;
 }
@@ -717,7 +717,7 @@ function draw(){
   const sel=pinned||hover;
   if(sel){const o=proj.find(o=>o.p===sel); if(o){ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(o.x,o.y,o.r*.153+4,0,6.2832);ctx.stroke()}}
 
-  for(const [face,al] of layers) if(face&&al>0) drawFlatAxes(face,al,fs,big,xt,yt,zt);
+  for(const [face,al] of layers) if(face&&al>0) drawFlatAxes(face,al*al,fs,big,xt,yt,zt);
   if(a3<=0){ink.clear(); return}
   // tick labels on the edges nearest the camera
   const zOf=v=>P(...v).z;
